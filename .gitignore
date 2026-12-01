@@ -1,0 +1,13 @@
+node_modules/
+npm-debug.log*
+.env
+*.log
+rendered.yaml
+.DS_Store
+.vscode/
+.idea/
+# Clés de compte de service : ne JAMAIS les committer (ce TP n'en utilise d'ailleurs pas).
+*.json.key
+*-key.json
+credentials*.json
+.claude/

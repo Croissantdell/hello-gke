@@ -1,0 +1,131 @@
+# Déploiement continu (CD) : chaque push sur main est testé, empaqueté en image Docker,
+# publié dans Artifact Registry puis déployé sur le cluster GKE.
+#
+# Configuration attendue (Settings > Secrets and variables > Actions > Variables) :
+#   GCP_PROJECT_ID        identifiant du projet Google Cloud
+#   GCP_REGION            ex. europe-west1
+#   GKE_CLUSTER           nom du cluster GKE
+#   GAR_REPOSITORY        nom du dépôt Artifact Registry
+#   WIF_PROVIDER          projects/<numero>/locations/global/workloadIdentityPools/<pool>/providers/<provider>
+#   WIF_SERVICE_ACCOUNT   compte de service à emprunter (github-deployer@<projet>.iam.gserviceaccount.com)
+# Le script scripts/setup-gcp.sh crée tout cela et renseigne les variables automatiquement.
+name: CD - Déploiement GKE
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:        # bouton "Run workflow" dans l'onglet Actions
+
+# Un seul déploiement à la fois ; un nouveau push attend la fin du déploiement en cours.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+  REGION: ${{ vars.GCP_REGION }}
+  CLUSTER: ${{ vars.GKE_CLUSTER }}
+  REPOSITORY: ${{ vars.GAR_REPOSITORY }}
+  IMAGE_NAME: hello-gke
+  NAMESPACE: hello-gke
+
+jobs:
+  # 1. On réutilise intégralement le workflow de CI : pas de déploiement si un test échoue.
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  # 2. Construction, publication et déploiement.
+  deploy:
+    name: Build, push et déploiement
+    needs: ci
+    # Tant que les variables ne sont pas configurées, on saute le déploiement au lieu d'échouer.
+    if: ${{ vars.GCP_PROJECT_ID != '' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ steps.url.outputs.url }}
+    permissions:
+      contents: read
+      id-token: write       # indispensable pour obtenir un jeton OIDC (Workload Identity Federation)
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v7
+
+      # Authentification sans clé : GitHub émet un jeton OIDC signé, Google le vérifie
+      # et délivre un jeton d'accès temporaire pour le compte de service.
+      - name: Authentification Google Cloud (Workload Identity Federation)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.WIF_SERVICE_ACCOUNT }}
+
+      - name: Installer gcloud
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Calculer le nom de l'image
+        id: image
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          URI="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/${IMAGE_NAME}"
+          echo "uri=${URI}" >> "$GITHUB_OUTPUT"
+          echo "tag=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Connecter Docker à Artifact Registry
+        run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+
+      - uses: docker/setup-buildx-action@v4
+
+      # L'image est taguée avec le SHA du commit : chaque version est unique et traçable.
+      - name: Construire et publier l'image
+        uses: docker/build-push-action@v7
+        with:
+          context: app
+          push: true
+          build-args: APP_VERSION=${{ steps.image.outputs.tag }}
+          tags: |
+            ${{ steps.image.outputs.uri }}:${{ steps.image.outputs.tag }}
+            ${{ steps.image.outputs.uri }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Récupérer les accès au cluster GKE
+        uses: google-github-actions/get-gke-credentials@v3
+        with:
+          cluster_name: ${{ env.CLUSTER }}
+          location: ${{ env.REGION }}
+
+      - name: Déployer sur Kubernetes
+        working-directory: k8s
+        run: |
+          kustomize edit set image "hello-gke=${{ steps.image.outputs.uri }}:${{ steps.image.outputs.tag }}"
+          kubectl apply -k .
+          kubectl -n "$NAMESPACE" annotate deployment/hello-gke \
+            kubernetes.io/change-cause="commit ${GITHUB_SHA::7} par ${GITHUB_ACTOR}" --overwrite
+
+      - name: Attendre la fin du rolling update
+        run: kubectl -n "$NAMESPACE" rollout status deployment/hello-gke --timeout=300s
+
+      - name: Récupérer l'adresse publique
+        id: url
+        run: |
+          for i in $(seq 1 60); do
+            IP=$(kubectl -n "$NAMESPACE" get service hello-gke -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+            [ -n "$IP" ] && break
+            echo "En attente de l'IP du load balancer ($i/60)..."; sleep 5
+          done
+          echo "url=http://${IP}" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Déploiement réussi"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Image | \`${{ steps.image.outputs.uri }}:${{ steps.image.outputs.tag }}\` |"
+            echo "| URL | http://${IP} |"
+            echo ""
+            echo '```'
+            kubectl -n "$NAMESPACE" get deployment,pods,service -o wide
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

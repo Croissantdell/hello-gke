@@ -1,0 +1,32 @@
+# Kustomize assemble les manifests et les personnalise sans les modifier.
+# Utilisation :  kubectl apply -k k8s/
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: hello-gke
+
+labels:
+  - pairs:
+      app.kubernetes.io/name: hello-gke
+      app.kubernetes.io/managed-by: github-actions
+
+resources:
+  - namespace.yaml
+  - deployment.yaml
+  - service.yaml
+  - hpa.yaml
+
+# Le ConfigMap est généré avec un suffixe de hachage (ex. hello-config-5f8k2m).
+# Si le message change, le nom change, le Deployment est modifié et Kubernetes
+# redémarre les pods automatiquement pour prendre la nouvelle valeur.
+configMapGenerator:
+  - name: hello-config
+    literals:
+      - APP_MESSAGE=Bonjour depuis GKE, déployé par GitHub Actions !
+
+# Le workflow de CD remplace cette entrée à chaque déploiement :
+#   kustomize edit set image hello-gke=<region>-docker.pkg.dev/<projet>/<depot>/hello-gke:<sha>
+images:
+  - name: hello-gke
+    newName: hello-gke
+    newTag: dev

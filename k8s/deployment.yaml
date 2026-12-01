@@ -1,0 +1,90 @@
+# Le Deployment décrit l'état voulu : "2 copies de mon conteneur, toujours".
+# Kubernetes crée un ReplicaSet, qui crée et surveille les Pods.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hello-gke
+  labels:
+    app: hello-gke
+spec:
+  # Pas de champ "replicas" : c'est le HorizontalPodAutoscaler (hpa.yaml) qui fixe le nombre
+  # de pods (2 à 5). Sinon, chaque "kubectl apply" écraserait sa décision.
+  revisionHistoryLimit: 5          # nombre de versions gardées pour "kubectl rollout undo"
+  selector:
+    matchLabels:
+      app: hello-gke
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0            # on ne retire jamais un pod avant que son remplaçant soit prêt
+      maxSurge: 1                  # on ajoute au plus 1 pod supplémentaire pendant la mise à jour
+  template:
+    metadata:
+      labels:
+        app: hello-gke
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          # "hello-gke" est un nom logique : Kustomize le remplace par l'adresse réelle
+          # de l'image dans Artifact Registry (voir kustomization.yaml et le workflow de CD).
+          image: hello-gke
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: APP_MESSAGE
+              valueFrom:
+                configMapKeyRef:
+                  name: hello-config
+                  key: APP_MESSAGE
+            # Downward API : Kubernetes donne au conteneur des informations sur lui-même.
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          # Ressources réservées (requests) et plafond (limits).
+          # Sur GKE Autopilot, ce sont les requests qui sont facturées.
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              # Laisse le temps au load balancer de retirer le pod avant l'arrêt.
+              exec:
+                command: ["sleep", "5"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

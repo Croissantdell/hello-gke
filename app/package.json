@@ -1,0 +1,22 @@
+{
+  "name": "hello-gke",
+  "version": "1.0.0",
+  "description": "Petite application web de démonstration pour le TP CI/CD GitHub Actions -> GKE",
+  "main": "src/server.js",
+  "private": true,
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test \"test/**/*.test.js\""
+  },
+  "dependencies": {
+    "express": "^5.1.0"
+  },
+  "devDependencies": {
+    "supertest": "^7.1.0"
+  }
+}

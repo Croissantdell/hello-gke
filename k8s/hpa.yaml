@@ -1,0 +1,31 @@
+# HorizontalPodAutoscaler : ajuste le nombre de pods selon la charge CPU.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: hello-gke
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: hello-gke
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+---
+# PodDisruptionBudget : lors d'une maintenance du cluster (mise à jour des nœuds),
+# Kubernetes garde toujours au moins 1 pod disponible.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: hello-gke
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: hello-gke

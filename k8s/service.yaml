@@ -1,0 +1,18 @@
+# Le Service donne une adresse stable à un groupe de pods (sélectionnés par label)
+# et répartit le trafic entre eux.
+# type LoadBalancer : sur GKE, Google crée automatiquement un load balancer réseau
+# avec une IP publique.
+apiVersion: v1
+kind: Service
+metadata:
+  name: hello-gke
+  labels:
+    app: hello-gke
+spec:
+  type: LoadBalancer
+  selector:
+    app: hello-gke
+  ports:
+    - name: http
+      port: 80            # port exposé par le load balancer
+      targetPort: http    # port nommé du conteneur (8080)

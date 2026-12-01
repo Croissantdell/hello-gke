@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>hello-gke</title>
+  <style>
+    :root {
+      --accent: #2563eb;
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --text: #1f2933;
+      --muted: #616e7c;
+      --border: #e4e7eb;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #111418; --card: #1a1f25; --text: #e4e7eb; --muted: #9aa5b1; --border: #2d343c; }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+      font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      display: flex; justify-content: center; padding: 48px 16px;
+    }
+    main { width: 100%; max-width: 640px; }
+    header { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
+    .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); }
+    h1 { font-size: 1.4rem; margin: 0; }
+    .version {
+      margin-left: auto; font: 600 .85rem ui-monospace, monospace; color: #fff;
+      background: var(--accent); padding: 4px 10px; border-radius: 999px;
+    }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 24px; margin-bottom: 16px; }
+    .message { font-size: 1.6rem; font-weight: 650; margin: 0 0 4px; border-left: 4px solid var(--accent); padding-left: 12px; }
+    dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 20px 0 0; }
+    dt { color: var(--muted); }
+    dd { margin: 0; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+    h2 { font-size: 1rem; margin: 0 0 12px; }
+    p.hint { color: var(--muted); font-size: .9rem; margin: 0 0 12px; }
+    button {
+      font: inherit; border: 1px solid var(--accent); background: var(--accent); color: #fff;
+      padding: 6px 14px; border-radius: 8px; cursor: pointer;
+    }
+    button.secondary { background: transparent; color: var(--accent); }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    input { font: inherit; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: .9rem; }
+    td, th { text-align: left; padding: 4px 0; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 500; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .err { color: #c0392b; }
+    footer { color: var(--muted); font-size: .8rem; text-align: center; margin-top: 24px; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <span class="dot"></span>
+    <h1>hello-gke</h1>
+    <span class="version" id="version">…</span>
+  </header>
+
+  <section class="card">
+    <p class="message" id="message">Chargement…</p>
+    <dl>
+      <dt>Pod</dt><dd id="pod">–</dd>
+      <dt>Nœud</dt><dd id="node">–</dd>
+      <dt>Namespace</dt><dd id="namespace">–</dd>
+      <dt>Démarré</dt><dd id="uptime">–</dd>
+      <dt>Requêtes</dt><dd id="requests">–</dd>
+    </dl>
+  </section>
+
+  <section class="card">
+    <h2>Répartition de charge</h2>
+    <p class="hint">
+      Interroge l'API toutes les secondes. Chaque réponse peut venir d'un pod différent :
+      c'est le Service Kubernetes qui répartit le trafic. Pendant un déploiement, on voit
+      la nouvelle version remplacer l'ancienne, sans interruption.
+    </p>
+    <div class="row">
+      <button id="toggle">Démarrer</button>
+      <button id="reset" class="secondary">Réinitialiser</button>
+      <span id="status" class="hint"></span>
+    </div>
+    <table>
+      <thead><tr><th>Pod</th><th>Version</th><th class="num">Réponses</th></tr></thead>
+      <tbody id="pods"></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Dire bonjour</h2>
+    <form class="row" id="hello-form">
+      <input id="name" placeholder="Votre prénom" maxlength="50">
+      <button type="submit">Envoyer</button>
+      <span id="greeting"></span>
+    </form>
+  </section>
+
+  <footer>TP CI/CD : GitHub Actions → Artifact Registry → GKE</footer>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+
+  // La couleur dépend de la version : après un déploiement, la page change de couleur.
+  function colorFor(version) {
+    let h = 0;
+    for (const c of version) h = (h * 31 + c.charCodeAt(0)) % 360;
+    return `hsl(${h} 65% 45%)`;
+  }
+
+  function formatUptime(s) {
+    if (s < 60) return `il y a ${s} s`;
+    if (s < 3600) return `il y a ${Math.floor(s / 60)} min`;
+    return `il y a ${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+  }
+
+  async function fetchInfo() {
+    const res = await fetch('/api/info', { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  }
+
+  function render(info) {
+    document.documentElement.style.setProperty('--accent', colorFor(info.version));
+    $('version').textContent = info.version;
+    $('message').textContent = info.message;
+    $('pod').textContent = info.pod;
+    $('node').textContent = info.node;
+    $('namespace').textContent = info.namespace;
+    $('uptime').textContent = formatUptime(info.uptimeSeconds);
+    $('requests').textContent = info.requests;
+  }
+
+  const seen = new Map();
+  function record(info) {
+    const key = info.pod;
+    const entry = seen.get(key) || { version: info.version, count: 0 };
+    entry.count += 1;
+    entry.version = info.version;
+    seen.set(key, entry);
+    $('pods').innerHTML = [...seen.entries()]
+      .map(([pod, e]) => `<tr><td>${pod}</td><td>${e.version}</td><td class="num">${e.count}</td></tr>`)
+      .join('');
+  }
+
+  async function tick() {
+    try {
+      const info = await fetchInfo();
+      render(info);
+      record(info);
+      $('status').textContent = '';
+    } catch (e) {
+      $('status').innerHTML = `<span class="err">Erreur : ${e.message}</span>`;
+    }
+  }
+
+  let timer = null;
+  $('toggle').addEventListener('click', () => {
+    if (timer) { clearInterval(timer); timer = null; $('toggle').textContent = 'Démarrer'; return; }
+    tick();
+    timer = setInterval(tick, 1000);
+    $('toggle').textContent = 'Arrêter';
+  });
+  $('reset').addEventListener('click', () => { seen.clear(); $('pods').innerHTML = ''; });
+
+  $('hello-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const res = await fetch('/api/hello?name=' + encodeURIComponent($('name').value));
+    const data = await res.json();
+    $('greeting').textContent = `${data.greeting} (servi par ${data.pod})`;
+  });
+
+  tick();
+</script>
+</body>
+</html>

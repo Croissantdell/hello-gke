@@ -1,0 +1,7 @@
+# Un namespace isole les ressources de l'application dans le cluster.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hello-gke
+  labels:
+    app.kubernetes.io/part-of: hello-gke

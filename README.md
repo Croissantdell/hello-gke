@@ -1,0 +1,79 @@
+# hello-gke : TP CI/CD GitHub Actions vers Google Kubernetes Engine
+
+Une petite application web (Node.js + Express), testée, conteneurisée et déployée automatiquement sur
+**GKE Autopilot** à chaque push sur `main`, grâce à **GitHub Actions**. L'authentification se fait
+**sans clé**, par Workload Identity Federation.
+
+```
+git push ─► GitHub Actions ─► tests ─► docker build ─► Artifact Registry ─► kubectl apply ─► GKE ─► IP publique
+```
+
+## Supports pédagogiques
+
+| | |
+|---|---|
+| 📘 **[Cours](docs/COURS.md)** | les concepts : conteneurs, Kubernetes, GKE, GitHub Actions, OIDC, avec schémas et quiz |
+| 🛠️ **[TP pas à pas](docs/TP.md)** | du poste local à la production, avec points de contrôle, exercices et solutions |
+
+## Démarrage rapide
+
+```bash
+# 1. En local
+cd app && npm ci && npm test && npm start          # http://localhost:8080
+
+# 2. Sur GitHub (depuis la racine du projet)
+git init -b main && git add . && git commit -m "init"
+gh repo create hello-gke --public --source=. --push
+
+# 3. Sur Google Cloud : cluster, registre, identité, variables GitHub
+PROJECT_ID=mon-projet GITHUB_REPO=mon-compte/hello-gke ./scripts/setup-gcp.sh
+
+# 4. Déployer
+gh workflow run "CD - Déploiement GKE" && gh run watch
+
+# 5. Tout supprimer à la fin
+PROJECT_ID=mon-projet ./scripts/cleanup-gcp.sh
+```
+
+## Contenu
+
+```
+app/                       application Node.js
+  src/app.js               routes : /, /api/info, /api/hello, /healthz, /readyz
+  src/server.js            démarrage et arrêt propre (SIGTERM)
+  public/index.html        interface : version, pod, répartition de charge en direct
+  test/app.test.js         tests (node:test + supertest)
+  Dockerfile               multi-stage, utilisateur non root
+k8s/                       manifests Kubernetes (Kustomize)
+  deployment.yaml          rolling update sans coupure, sondes, sécurité, ressources
+  service.yaml             LoadBalancer public
+  hpa.yaml                 autoscaling (2 à 5 pods) et PodDisruptionBudget
+  kustomization.yaml       namespace, labels, ConfigMap généré, image
+.github/workflows/
+  ci.yml                   PR et branches : tests, validation des manifests, build
+  deploy.yml               main : CI, puis build, push et déploiement sur GKE
+scripts/
+  setup-gcp.sh             crée toute l'infrastructure GCP et configure GitHub
+  cleanup-gcp.sh           supprime tout
+docs/
+  COURS.md, TP.md
+```
+
+## Variables GitHub utilisées par le déploiement
+
+| Variable | Exemple |
+|---|---|
+| `GCP_PROJECT_ID` | `mon-projet` |
+| `GCP_REGION` | `europe-west1` |
+| `GKE_CLUSTER` | `hello-gke-cluster` |
+| `GAR_REPOSITORY` | `hello-gke` |
+| `WIF_PROVIDER` | `projects/123456789/locations/global/workloadIdentityPools/github-pool/providers/github-provider` |
+| `WIF_SERVICE_ACCOUNT` | `github-deployer@mon-projet.iam.gserviceaccount.com` |
+
+Tant que `GCP_PROJECT_ID` n'est pas définie, le job de déploiement est simplement ignoré : la CI
+fonctionne dès le premier push.
+
+## ⚠️ Coûts
+
+Le cluster GKE et le load balancer sont facturés tant qu'ils existent. Lancez
+`scripts/cleanup-gcp.sh` à la fin du TP.
