@@ -501,7 +501,7 @@ Google.
 | Pod `Pending` longtemps | Autopilot provisionne un nœud | patienter 2 à 3 minutes, `kubectl get events -n hello-gke` |
 | `EXTERNAL-IP` reste `<pending>` | load balancer en cours de création | patienter, ou `kubectl describe service hello-gke -n hello-gke` |
 | `rollout status` dépasse son délai | nouvelle version jamais *ready* | voir les trois lignes ci-dessus, puis `kubectl rollout undo` |
-| Sous Git Bash, des chemins `/...` deviennent `C:/Program Files/Git/...` | conversion de chemins de MSYS | préfixer la commande par `MSYS_NO_PATHCONV=1` |
+| Sous Git Bash, `gcloud` échoue avec `can't open file ...gcloud.py` | variable `MSYS_NO_PATHCONV=1` définie : elle casse le lanceur bash de gcloud | `unset MSYS_NO_PATHCONV`, ou utiliser Cloud Shell |
 
 Commandes de diagnostic universelles :
 
