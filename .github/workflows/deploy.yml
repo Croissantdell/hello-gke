@@ -1,14 +1,18 @@
 # Déploiement continu (CD) : chaque push sur main est testé, empaqueté en image Docker,
 # publié dans Artifact Registry puis déployé sur le cluster GKE.
 #
-# Configuration attendue (Settings > Secrets and variables > Actions > Variables) :
+# Configuration attendue : SECRETS de l'environnement "production"
+# (Settings > Environments > production > Environment secrets) :
 #   GCP_PROJECT_ID        identifiant du projet Google Cloud
 #   GCP_REGION            ex. europe-west1
 #   GKE_CLUSTER           nom du cluster GKE
 #   GAR_REPOSITORY        nom du dépôt Artifact Registry
 #   WIF_PROVIDER          projects/<numero>/locations/global/workloadIdentityPools/<pool>/providers/<provider>
 #   WIF_SERVICE_ACCOUNT   compte de service à emprunter (github-deployer@<projet>.iam.gserviceaccount.com)
-# Le script scripts/setup-gcp.sh crée tout cela et renseigne les variables automatiquement.
+# Le script scripts/setup-gcp.sh crée tout cela et enregistre les secrets automatiquement.
+#
+# Les secrets d'environnement ne sont lisibles que par un job qui déclare cet environnement,
+# et GitHub les masque (***) dans les logs.
 name: CD - Déploiement GKE
 
 on:
@@ -24,14 +28,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-  REGION: ${{ vars.GCP_REGION }}
-  CLUSTER: ${{ vars.GKE_CLUSTER }}
-  REPOSITORY: ${{ vars.GAR_REPOSITORY }}
-  IMAGE_NAME: hello-gke
-  NAMESPACE: hello-gke
-
 jobs:
   # 1. On réutilise intégralement le workflow de CI : pas de déploiement si un test échoue.
   ci:
@@ -41,8 +37,6 @@ jobs:
   deploy:
     name: Build, push et déploiement
     needs: ci
-    # Tant que les variables ne sont pas configurées, on saute le déploiement au lieu d'échouer.
-    if: ${{ vars.GCP_PROJECT_ID != '' }}
     runs-on: ubuntu-latest
     environment:
       name: production
@@ -50,22 +44,55 @@ jobs:
     permissions:
       contents: read
       id-token: write       # indispensable pour obtenir un jeton OIDC (Workload Identity Federation)
+    # Les secrets sont chargés au niveau du job : ils ne sont disponibles qu'ici,
+    # parce que ce job déclare l'environnement "production".
+    env:
+      PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+      REGION: ${{ secrets.GCP_REGION }}
+      CLUSTER: ${{ secrets.GKE_CLUSTER }}
+      REPOSITORY: ${{ secrets.GAR_REPOSITORY }}
+      IMAGE_NAME: hello-gke
+      NAMESPACE: hello-gke
     steps:
+      # Un "if" de job ne peut pas lire les secrets : on vérifie donc la configuration ici.
+      # Tant que les secrets ne sont pas renseignés, les étapes suivantes sont sautées
+      # au lieu de faire échouer le workflow.
+      - name: Vérifier la configuration
+        id: config
+        env:
+          WIF_PROVIDER: ${{ secrets.WIF_PROVIDER }}
+          WIF_SERVICE_ACCOUNT: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+        run: |
+          MISSING=""
+          for NAME in PROJECT_ID REGION CLUSTER REPOSITORY WIF_PROVIDER WIF_SERVICE_ACCOUNT; do
+            [ -z "${!NAME}" ] && MISSING="$MISSING $NAME"
+          done
+          if [ -n "$MISSING" ]; then
+            echo "::warning title=Déploiement ignoré::Secrets manquants dans l'environnement production :$MISSING"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Récupérer le code
+        if: steps.config.outputs.ready == 'true'
         uses: actions/checkout@v7
 
       # Authentification sans clé : GitHub émet un jeton OIDC signé, Google le vérifie
       # et délivre un jeton d'accès temporaire pour le compte de service.
       - name: Authentification Google Cloud (Workload Identity Federation)
+        if: steps.config.outputs.ready == 'true'
         uses: google-github-actions/auth@v3
         with:
-          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
-          service_account: ${{ vars.WIF_SERVICE_ACCOUNT }}
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
 
       - name: Installer gcloud
+        if: steps.config.outputs.ready == 'true'
         uses: google-github-actions/setup-gcloud@v3
 
       - name: Calculer le nom de l'image
+        if: steps.config.outputs.ready == 'true'
         id: image
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
@@ -74,12 +101,16 @@ jobs:
           echo "tag=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Connecter Docker à Artifact Registry
+        if: steps.config.outputs.ready == 'true'
         run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
 
-      - uses: docker/setup-buildx-action@v4
+      - name: Préparer Docker Buildx
+        if: steps.config.outputs.ready == 'true'
+        uses: docker/setup-buildx-action@v4
 
       # L'image est taguée avec le SHA du commit : chaque version est unique et traçable.
       - name: Construire et publier l'image
+        if: steps.config.outputs.ready == 'true'
         uses: docker/build-push-action@v7
         with:
           context: app
@@ -92,12 +123,14 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Récupérer les accès au cluster GKE
+        if: steps.config.outputs.ready == 'true'
         uses: google-github-actions/get-gke-credentials@v3
         with:
           cluster_name: ${{ env.CLUSTER }}
           location: ${{ env.REGION }}
 
       - name: Déployer sur Kubernetes
+        if: steps.config.outputs.ready == 'true'
         working-directory: k8s
         run: |
           kustomize edit set image "hello-gke=${{ steps.image.outputs.uri }}:${{ steps.image.outputs.tag }}"
@@ -106,9 +139,11 @@ jobs:
             kubernetes.io/change-cause="commit ${GITHUB_SHA::7} par ${GITHUB_ACTOR}" --overwrite
 
       - name: Attendre la fin du rolling update
+        if: steps.config.outputs.ready == 'true'
         run: kubectl -n "$NAMESPACE" rollout status deployment/hello-gke --timeout=300s
 
       - name: Récupérer l'adresse publique
+        if: steps.config.outputs.ready == 'true'
         id: url
         run: |
           for i in $(seq 1 60); do
@@ -117,12 +152,13 @@ jobs:
             echo "En attente de l'IP du load balancer ($i/60)..."; sleep 5
           done
           echo "url=http://${IP}" >> "$GITHUB_OUTPUT"
+          # Le nom de l'image contient l'ID du projet (un secret) : GitHub l'affichera masqué (***).
           {
             echo "## Déploiement réussi"
             echo ""
             echo "| | |"
             echo "|---|---|"
-            echo "| Image | \`${{ steps.image.outputs.uri }}:${{ steps.image.outputs.tag }}\` |"
+            echo "| Version | \`${{ steps.image.outputs.tag }}\` |"
             echo "| URL | http://${IP} |"
             echo ""
             echo '```'

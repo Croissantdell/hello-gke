@@ -149,10 +149,15 @@ Observez le workflow **CD - Déploiement GKE** :
 
 - le job **ci** (le workflow réutilisable `ci.yml`) exécute trois jobs **en parallèle** : tests,
   validation des manifests, build de l'image ;
-- le job **Build, push et déploiement** est **ignoré** (*skipped*) : la variable `GCP_PROJECT_ID`
-  n'existe pas encore. C'est la condition `if: ${{ vars.GCP_PROJECT_ID != '' }}`.
+- le job **Build, push et déploiement** démarre, mais sa première étape, *Vérifier la
+  configuration*, constate que les secrets de l'environnement `production` n'existent pas encore. Elle
+  affiche un avertissement « Déploiement ignoré » et toutes les étapes suivantes sont sautées.
 
-✅ **Point de contrôle 2** : la CI est verte, le déploiement est grisé (*skipped*).
+> Pourquoi pas un simple `if:` sur le job ? Parce qu'un `if:` de job ne peut pas lire les secrets :
+> ils ne sont chargés qu'une fois le job démarré dans son environnement.
+
+✅ **Point de contrôle 2** : la CI est verte, et le job de déploiement affiche l'avertissement
+« Déploiement ignoré ».
 
 ---
 
@@ -171,7 +176,7 @@ entre GitHub et Google. Deux options :
 PROJECT_ID=$PROJECT_ID GITHUB_REPO=$GITHUB_REPO REGION=$REGION ./scripts/setup-gcp.sh
 ```
 
-Le script est idempotent (on peut le relancer) et renseigne lui-même les variables GitHub. Passez
+Le script est idempotent (on peut le relancer) et enregistre lui-même les secrets GitHub. Passez
 ensuite directement au point de contrôle 3.
 
 ### 3.B Pas à pas
@@ -244,27 +249,41 @@ gcloud iam service-accounts add-iam-policy-binding $SA_EMAIL \
   --member="principalSet://iam.googleapis.com/projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/github-pool/attribute.repository/${GITHUB_REPO}"
 ```
 
-**Étape 6 : les variables du dépôt GitHub**
+**Étape 6 : les secrets de l'environnement GitHub « production »**
 
-Ce ne sont pas des secrets : ce sont des identifiants publics. La sécurité repose sur la condition
-OIDC, pas sur leur confidentialité.
+On range la configuration dans des **secrets d'environnement** :
+
+- ils ne sont lisibles que par un job qui déclare `environment: production` : la CI des pull
+  requests n'y a jamais accès ;
+- GitHub les masque (`***`) dans les logs.
+
+> Ces valeurs (ID de projet, nom du compte de service...) ne sont pas des mots de passe : la vraie
+> protection reste la condition OIDC de l'étape 5. Les ranger en secrets évite simplement de les
+> exposer. Contrepartie : tout ce qui les contient, comme le nom complet de l'image, apparaît masqué
+> dans les logs.
 
 ```bash
-gh variable set GCP_PROJECT_ID      --repo $GITHUB_REPO --body "$PROJECT_ID"
-gh variable set GCP_REGION          --repo $GITHUB_REPO --body "$REGION"
-gh variable set GKE_CLUSTER         --repo $GITHUB_REPO --body "$CLUSTER"
-gh variable set GAR_REPOSITORY      --repo $GITHUB_REPO --body "hello-gke"
-gh variable set WIF_SERVICE_ACCOUNT --repo $GITHUB_REPO --body "$SA_EMAIL"
-gh variable set WIF_PROVIDER        --repo $GITHUB_REPO \
+# L'environnement doit exister avant d'y ranger des secrets.
+gh api --method PUT repos/$GITHUB_REPO/environments/production
+
+gh secret set GCP_PROJECT_ID      --env production --repo $GITHUB_REPO --body "$PROJECT_ID"
+gh secret set GCP_REGION          --env production --repo $GITHUB_REPO --body "$REGION"
+gh secret set GKE_CLUSTER         --env production --repo $GITHUB_REPO --body "$CLUSTER"
+gh secret set GAR_REPOSITORY      --env production --repo $GITHUB_REPO --body "hello-gke"
+gh secret set WIF_SERVICE_ACCOUNT --env production --repo $GITHUB_REPO --body "$SA_EMAIL"
+gh secret set WIF_PROVIDER        --env production --repo $GITHUB_REPO \
   --body "projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/github-pool/providers/github-provider"
 ```
+
+Dans l'interface : **Settings > Environments > production > Environment secrets > Add environment
+secret**.
 
 ✅ **Point de contrôle 3**
 
 ```bash
 gcloud container clusters list            # STATUS: RUNNING
 gcloud artifacts repositories list        # hello-gke, DOCKER
-gh variable list --repo $GITHUB_REPO      # 6 variables
+gh secret list --env production --repo $GITHUB_REPO   # 6 secrets
 ```
 
 ---
@@ -490,11 +509,11 @@ Google.
 
 | Symptôme | Cause probable | Solution |
 |---|---|---|
-| Job *deploy* toujours *skipped* | variable `GCP_PROJECT_ID` absente | `gh variable list`, refaire l'étape 6 de la partie 3 |
+| Avertissement « Déploiement ignoré : secrets manquants » | secrets absents, ou rangés au niveau du dépôt au lieu de l'environnement `production` | `gh secret list --env production`, refaire l'étape 6 de la partie 3 |
 | `Permission 'iam.serviceAccounts.getAccessToken' denied` | liaison `workloadIdentityUser` absente ou mauvais nom de dépôt | vérifier `GITHUB_REPO` (sensible à la casse), refaire l'étape 5 |
 | `The given credential is rejected by the attribute condition` | le dépôt ne correspond pas à la condition du provider | `gcloud iam workload-identity-pools providers describe github-provider --location=global --workload-identity-pool=github-pool` |
 | `Unable to acquire impersonated credentials` | API `iamcredentials` non activée | `gcloud services enable iamcredentials.googleapis.com` |
-| `denied: Permission "artifactregistry.repositories.uploadArtifacts"` | rôle `artifactregistry.writer` manquant, ou mauvais nom de dépôt ou de région | vérifier les variables `GAR_REPOSITORY` et `GCP_REGION` |
+| `denied: Permission "artifactregistry.repositories.uploadArtifacts"` | rôle `artifactregistry.writer` manquant, ou mauvais nom de dépôt ou de région | vérifier les secrets `GAR_REPOSITORY` et `GCP_REGION` |
 | Pod en `ImagePullBackOff` | image introuvable | `kubectl describe pod` puis comparer avec `gcloud artifacts docker images list ...` |
 | Pod en `CrashLoopBackOff` | l'application plante | `kubectl logs <pod> -n hello-gke --previous` |
 | Pod `0/1 READY` | readinessProbe en échec | `kubectl describe pod`, section *Events* |
@@ -531,11 +550,11 @@ gcloud iam service-accounts delete github-deployer@${PROJECT_ID}.iam.gserviceacc
 gcloud iam workload-identity-pools delete github-pool --location=global --quiet
 ```
 
-Puis, côté GitHub, supprimez les variables (sinon le prochain push échouera à l'authentification) :
+Puis, côté GitHub, supprimez les secrets (sinon le prochain push échouera à l'authentification) :
 
 ```bash
 for v in GCP_PROJECT_ID GCP_REGION GKE_CLUSTER GAR_REPOSITORY WIF_PROVIDER WIF_SERVICE_ACCOUNT; do
-  gh variable delete $v --repo $GITHUB_REPO
+  gh secret delete $v --env production --repo $GITHUB_REPO
 done
 ```
 

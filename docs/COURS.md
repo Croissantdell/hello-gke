@@ -322,7 +322,7 @@ flowchart LR
 | **Action** | un composant réutilisable, ex. `actions/checkout@v7` |
 | **Runner** | la machine virtuelle qui exécute un job (`ubuntu-latest`, neuve à chaque fois) |
 | **Variables / Secrets** | configuration du dépôt : `${{ vars.X }}` (lisible), `${{ secrets.Y }}` (masqué dans les logs) |
-| **Environment** | une cible de déploiement (`production`) pouvant exiger une approbation manuelle |
+| **Environment** | une cible de déploiement (`production`) avec ses propres secrets, pouvant exiger une approbation manuelle |
 | **Workflow réutilisable** | un workflow appelé par un autre (`on: workflow_call`, puis `uses: ./.github/workflows/ci.yml`) |
 
 ### 8.2 Organisation retenue dans le projet
@@ -409,11 +409,14 @@ jobs:
 
   deploy:
     needs: ci                              # seulement si la CI est verte
-    if: ${{ vars.GCP_PROJECT_ID != '' }}   # sauté tant que GCP n'est pas configuré
-    environment: production
+    environment: production                # donne accès aux secrets de l'environnement
     permissions:
       id-token: write                      # nécessaire pour l'OIDC
+    env:
+      PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}      # secret d'environnement, masqué dans les logs
     steps:
+      - run: ...                                     # « Vérifier la configuration » : sans secrets,
+                                                     # les étapes suivantes sont sautées
       - uses: google-github-actions/auth@v3          # Workload Identity Federation
       - run: gcloud auth configure-docker ...        # docker peut pousser vers Artifact Registry
       - uses: docker/build-push-action@v7            # build et push, tag = SHA

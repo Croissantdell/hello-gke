@@ -25,7 +25,7 @@ cd app && npm ci && npm test && npm start          # http://localhost:8080
 git init -b main && git add . && git commit -m "init"
 gh repo create hello-gke --public --source=. --push
 
-# 3. Sur Google Cloud : cluster, registre, identité, variables GitHub
+# 3. Sur Google Cloud : cluster, registre, identité, secrets GitHub
 PROJECT_ID=mon-projet GITHUB_REPO=mon-compte/hello-gke ./scripts/setup-gcp.sh
 
 # 4. Déployer
@@ -59,9 +59,11 @@ docs/
   COURS.md, TP.md
 ```
 
-## Variables GitHub utilisées par le déploiement
+## Secrets GitHub utilisés par le déploiement
 
-| Variable | Exemple |
+Secrets de l'environnement **production** (Settings > Environments > production) :
+
+| Secret | Exemple |
 |---|---|
 | `GCP_PROJECT_ID` | `mon-projet` |
 | `GCP_REGION` | `europe-west1` |
@@ -70,8 +72,8 @@ docs/
 | `WIF_PROVIDER` | `projects/123456789/locations/global/workloadIdentityPools/github-pool/providers/github-provider` |
 | `WIF_SERVICE_ACCOUNT` | `github-deployer@mon-projet.iam.gserviceaccount.com` |
 
-Tant que `GCP_PROJECT_ID` n'est pas définie, le job de déploiement est simplement ignoré : la CI
-fonctionne dès le premier push.
+Tant que ces secrets ne sont pas définis, le job de déploiement affiche un avertissement et saute ses
+étapes : la CI fonctionne dès le premier push.
 
 ## ⚠️ Coûts
 

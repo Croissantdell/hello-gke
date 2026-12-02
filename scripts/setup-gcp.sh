@@ -7,7 +7,7 @@
 #   3. crée un cluster GKE Autopilot ;
 #   4. crée un compte de service "github-deployer" aux droits minimaux ;
 #   5. configure Workload Identity Federation (GitHub -> Google, sans clé JSON) ;
-#   6. renseigne les variables du dépôt GitHub (si la CLI gh est installée).
+#   6. enregistre les secrets de l'environnement GitHub "production" (si la CLI gh est installée).
 #
 # Utilisation (Cloud Shell, Linux, macOS ou Git Bash sous Windows) :
 #   PROJECT_ID=mon-projet GITHUB_REPO=mon-compte/mon-depot ./scripts/setup-gcp.sh
@@ -104,8 +104,8 @@ echo "Le dépôt ${GITHUB_REPO} peut utiliser ${SA_EMAIL}."
 
 WIF_PROVIDER="projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${POOL}/providers/${PROVIDER}"
 
-step "6/6 Variables du dépôt GitHub"
-VARS=(
+step "6/6 Secrets de l'environnement GitHub « production »"
+SECRETS=(
   "GCP_PROJECT_ID=${PROJECT_ID}"
   "GCP_REGION=${REGION}"
   "GKE_CLUSTER=${CLUSTER}"
@@ -114,14 +114,16 @@ VARS=(
   "WIF_SERVICE_ACCOUNT=${SA_EMAIL}"
 )
 if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
-  for KV in "${VARS[@]}"; do
-    gh variable set "${KV%%=*}" --repo "$GITHUB_REPO" --body "${KV#*=}"
-    echo "Variable ${KV%%=*} définie."
+  # L'environnement doit exister avant d'y ranger des secrets (PUT = créé s'il n'existe pas).
+  gh api --method PUT "repos/${GITHUB_REPO}/environments/production" >/dev/null
+  for KV in "${SECRETS[@]}"; do
+    # Valeur passée sur l'entrée standard : elle n'apparaît ni dans l'historique ni dans "ps".
+    printf '%s' "${KV#*=}" | gh secret set "${KV%%=*}" --env production --repo "$GITHUB_REPO"
   done
 else
-  echo "CLI gh absente ou non connectée. Ajoutez ces variables à la main dans"
-  echo "GitHub > Settings > Secrets and variables > Actions > Variables :"
-  for KV in "${VARS[@]}"; do
+  echo "CLI gh absente ou non connectée. Ajoutez ces secrets à la main dans"
+  echo "GitHub > Settings > Environments > production > Environment secrets :"
+  for KV in "${SECRETS[@]}"; do
     echo "  ${KV%%=*} = ${KV#*=}"
   done
 fi
