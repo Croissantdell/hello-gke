@@ -60,11 +60,15 @@ jobs:
       - name: Vérifier la configuration
         id: config
         env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ secrets.GCP_REGION }}
+          GKE_CLUSTER: ${{ secrets.GKE_CLUSTER }}
+          GAR_REPOSITORY: ${{ secrets.GAR_REPOSITORY }}
           WIF_PROVIDER: ${{ secrets.WIF_PROVIDER }}
           WIF_SERVICE_ACCOUNT: ${{ secrets.WIF_SERVICE_ACCOUNT }}
         run: |
           MISSING=""
-          for NAME in PROJECT_ID REGION CLUSTER REPOSITORY WIF_PROVIDER WIF_SERVICE_ACCOUNT; do
+          for NAME in GCP_PROJECT_ID GCP_REGION GKE_CLUSTER GAR_REPOSITORY WIF_PROVIDER WIF_SERVICE_ACCOUNT; do
             [ -z "${!NAME}" ] && MISSING="$MISSING $NAME"
           done
           if [ -n "$MISSING" ]; then
