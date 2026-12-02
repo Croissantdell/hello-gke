@@ -1,4 +1,4 @@
-# hello-gke : TP CI/CD GitHub Actions vers Google Kubernetes Engine
+# hello-gke : TP CI/CD GitHub Actions vers Google Kubernetes Engine ok
 
 Une petite application web (Node.js + Express), testée, conteneurisée et déployée automatiquement sur
 **GKE Autopilot** à chaque push sur `main`, grâce à **GitHub Actions**. L'authentification se fait
