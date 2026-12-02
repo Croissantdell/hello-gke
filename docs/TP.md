@@ -43,9 +43,10 @@ installer.
 | CLI GitHub | `gh --version` | https://cli.github.com |
 | Docker (facultatif) | `docker --version` | https://docs.docker.com/get-docker |
 
-> **Windows** : les commandes du TP sont écrites pour bash. Utilisez **Git Bash** (installé avec Git)
-> ou Cloud Shell. En PowerShell, une variable se définit avec `$env:PROJECT_ID = "mon-projet"` et
-> une ligne se prolonge avec un accent grave (`` ` ``) au lieu de `\`.
+> **Windows** : les commandes du TP sont écrites pour bash (Git Bash ou Cloud Shell). Toutes les
+> commandes de préparation de GCP et de déploiement existent aussi en **PowerShell** et en **CMD** dans
+> [DEPLOIEMENT-WINDOWS.md](DEPLOIEMENT-WINDOWS.md), avec les scripts `scripts\setup-gcp.ps1` et
+> `scripts\cleanup-gcp.ps1`.
 
 ### Comptes nécessaires
 

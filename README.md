@@ -14,6 +14,7 @@ git push ─► GitHub Actions ─► tests ─► docker build ─► Artifact 
 |---|---|
 | 📘 **[Cours](docs/COURS.md)** | les concepts : conteneurs, Kubernetes, GKE, GitHub Actions, OIDC, avec schémas et quiz |
 | 🛠️ **[TP pas à pas](docs/TP.md)** | du poste local à la production, avec points de contrôle, exercices et solutions |
+| 🪟 **[Commandes Windows](docs/DEPLOIEMENT-WINDOWS.md)** | toutes les commandes en PowerShell et en CMD, sans bash |
 
 ## Démarrage rapide
 
@@ -35,6 +36,16 @@ gh workflow run "CD - Déploiement GKE" && gh run watch
 PROJECT_ID=mon-projet ./scripts/cleanup-gcp.sh
 ```
 
+Sous Windows, les étapes 3 et 5 en PowerShell :
+
+```powershell
+.\scripts\setup-gcp.ps1 -ProjectId mon-projet -GithubRepo mon-compte/hello-gke
+.\scripts\cleanup-gcp.ps1 -ProjectId mon-projet -GithubRepo mon-compte/hello-gke
+```
+
+En CMD : `scripts\setup-gcp.cmd ...` et `scripts\cleanup-gcp.cmd ...`, avec les mêmes paramètres.
+Détails dans [docs/DEPLOIEMENT-WINDOWS.md](docs/DEPLOIEMENT-WINDOWS.md).
+
 ## Contenu
 
 ```
@@ -53,10 +64,13 @@ k8s/                       manifests Kubernetes (Kustomize)
   ci.yml                   PR et branches : tests, validation des manifests, build
   deploy.yml               main : CI, puis build, push et déploiement sur GKE
 scripts/
-  setup-gcp.sh             crée toute l'infrastructure GCP et configure GitHub
-  cleanup-gcp.sh           supprime tout
+  setup-gcp.sh             crée toute l'infrastructure GCP et configure GitHub (bash)
+  cleanup-gcp.sh           supprime tout (bash)
+  setup-gcp.ps1 / .cmd     mêmes rôles pour Windows (PowerShell / CMD), avec mode -DryRun
+  cleanup-gcp.ps1 / .cmd
 docs/
   COURS.md, TP.md
+  DEPLOIEMENT-WINDOWS.md   commandes PowerShell et CMD
 ```
 
 ## Secrets GitHub utilisés par le déploiement
