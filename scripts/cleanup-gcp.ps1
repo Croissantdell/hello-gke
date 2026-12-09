@@ -62,6 +62,8 @@ Invoke-Quiet 'Compte de service' gcloud @('iam', 'service-accounts', 'delete', $
 Invoke-Quiet 'Pool Workload Identity' gcloud @('iam', 'workload-identity-pools', 'delete', $Pool, '--location=global', $P, '--quiet')
 
 if ($GithubRepo) {
+    # Désactive d'abord le déploiement GKE : les prochains push resteront verts (CI + test kind).
+    Invoke-Quiet 'Variable GKE_DEPLOY_ENABLED' gh @('variable', 'delete', 'GKE_DEPLOY_ENABLED', '--repo', $GithubRepo)
     foreach ($name in 'GCP_PROJECT_ID', 'GCP_REGION', 'GKE_CLUSTER', 'GAR_REPOSITORY', 'WIF_PROVIDER', 'WIF_SERVICE_ACCOUNT') {
         Invoke-Quiet "Secret $name" gh @('secret', 'delete', $name, '--env', 'production', '--repo', $GithubRepo)
     }

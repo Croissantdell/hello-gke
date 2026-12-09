@@ -67,3 +67,76 @@ jobs:
           build-args: APP_VERSION=ci-${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # Déploiement de test : un vrai cluster Kubernetes (kind = "Kubernetes in Docker") est créé
+  # à l'intérieur du runner GitHub, le temps du job. On y déploie exactement les mêmes manifests
+  # que pour la production, puis on vérifie que l'application répond. Gratuit, sans compte cloud.
+  deploy-test:
+    name: Déploiement de test (Kubernetes kind)
+    needs: [test, manifests]
+    runs-on: ubuntu-latest
+    env:
+      NAMESPACE: hello-gke
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Calculer la version
+        id: version
+        run: echo "tag=ci-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Construire l'image
+        run: |
+          docker build -t "hello-gke:${{ steps.version.outputs.tag }}" \
+            --build-arg "APP_VERSION=${{ steps.version.outputs.tag }}" app
+
+      - name: Créer un cluster Kubernetes éphémère (kind)
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: hello-gke-test
+          wait: 120s
+
+      # Pas de registre ici : on copie l'image directement dans le nœud du cluster kind.
+      - name: Charger l'image dans le cluster
+        run: kind load docker-image "hello-gke:${{ steps.version.outputs.tag }}" --name hello-gke-test
+
+      - name: Déployer avec Kustomize
+        working-directory: k8s
+        run: |
+          kustomize edit set image "hello-gke=hello-gke:${{ steps.version.outputs.tag }}"
+          kubectl apply -k .
+          kubectl -n "$NAMESPACE" rollout status deployment/hello-gke --timeout=180s
+
+      - name: Tests de fumée (l'application répond-elle ?)
+        run: |
+          kubectl -n "$NAMESPACE" port-forward service/hello-gke 8080:80 > /dev/null 2>&1 &
+          for i in $(seq 1 30); do curl -fs http://localhost:8080/healthz > /dev/null && break; sleep 1; done
+
+          curl -fsS http://localhost:8080/healthz
+          curl -fsS http://localhost:8080/readyz
+          curl -fsS http://localhost:8080/ | grep -q "<title>hello-gke</title>"
+          INFO=$(curl -fsS http://localhost:8080/api/info)
+          echo "$INFO"
+
+          VERSION=$(echo "$INFO" | jq -r .version)
+          NS=$(echo "$INFO" | jq -r .namespace)
+          [ "$VERSION" = "${{ steps.version.outputs.tag }}" ] || { echo "::error::Version $VERSION au lieu de ${{ steps.version.outputs.tag }}"; exit 1; }
+          [ "$NS" = "$NAMESPACE" ] || { echo "::error::Namespace $NS au lieu de $NAMESPACE"; exit 1; }
+          echo "Tests de fumée réussis."
+
+          {
+            echo "## Déploiement de test réussi (kind)"
+            echo ""
+            echo "Version déployée : \`$VERSION\`"
+            echo ""
+            echo '```'
+            kubectl -n "$NAMESPACE" get deployment,pods,service -o wide
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Diagnostic en cas d'échec
+        if: failure()
+        run: |
+          kubectl -n "$NAMESPACE" get all || true
+          kubectl -n "$NAMESPACE" describe pods || true
+          kubectl -n "$NAMESPACE" logs -l app=hello-gke --all-containers --prefix || true
+          kubectl -n "$NAMESPACE" get events --sort-by=.lastTimestamp || true

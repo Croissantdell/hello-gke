@@ -13,6 +13,13 @@
 #
 # Les secrets d'environnement ne sont lisibles que par un job qui déclare cet environnement,
 # et GitHub les masque (***) dans les logs.
+#
+# INTERRUPTEUR : le déploiement sur GKE n'a lieu que si la VARIABLE de dépôt
+# GKE_DEPLOY_ENABLED vaut "true" (Settings > Secrets and variables > Actions > Variables).
+# Sans elle, le workflow exécute toute la CI, y compris le déploiement de test sur un cluster
+# kind éphémère, et saute l'étape GKE : aucun compte Google Cloud n'est nécessaire.
+#   Activer    : gh variable set GKE_DEPLOY_ENABLED --body true
+#   Désactiver : gh variable delete GKE_DEPLOY_ENABLED
 name: CD - Déploiement GKE
 
 on:
@@ -33,10 +40,11 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
-  # 2. Construction, publication et déploiement.
+  # 2. Construction, publication et déploiement sur GKE (seulement si l'interrupteur est activé).
   deploy:
     name: Build, push et déploiement
     needs: ci
+    if: ${{ vars.GKE_DEPLOY_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     environment:
       name: production

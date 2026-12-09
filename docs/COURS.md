@@ -329,8 +329,8 @@ flowchart LR
 
 | Fichier | Déclencheurs | Ce qu'il fait |
 |---|---|---|
-| `ci.yml` | pull request, push sur une branche autre que `main`, appel par `deploy.yml` | tests, validation des manifests, build de l'image sans la publier |
-| `deploy.yml` | push sur `main`, bouton manuel | appelle `ci.yml`, puis build, push, déploiement, vérification |
+| `ci.yml` | pull request, push sur une branche autre que `main`, appel par `deploy.yml` | tests, validation des manifests, build de l'image sans la publier, **déploiement de test** sur un cluster Kubernetes éphémère (kind) créé dans le runner |
+| `deploy.yml` | push sur `main`, bouton manuel | appelle `ci.yml`, puis, si la variable `GKE_DEPLOY_ENABLED` vaut `true` : build, push, déploiement sur GKE, vérification |
 
 Le flux de travail recommandé (*GitHub Flow*) :
 

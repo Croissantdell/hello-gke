@@ -323,6 +323,8 @@ gh secret set GAR_REPOSITORY      --env production --repo $GITHUB_REPO --body he
 gh secret set WIF_SERVICE_ACCOUNT --env production --repo $GITHUB_REPO --body $SA_EMAIL
 gh secret set WIF_PROVIDER        --env production --repo $GITHUB_REPO `
   --body "projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github-pool/providers/github-provider"
+
+gh variable set GKE_DEPLOY_ENABLED --repo $GITHUB_REPO --body true
 ```
 
 **CMD**
@@ -337,7 +339,12 @@ gh secret set GAR_REPOSITORY      --env production --repo %GITHUB_REPO% --body h
 gh secret set WIF_SERVICE_ACCOUNT --env production --repo %GITHUB_REPO% --body %SA_EMAIL%
 gh secret set WIF_PROVIDER        --env production --repo %GITHUB_REPO% ^
   --body projects/%PROJECT_NUMBER%/locations/global/workloadIdentityPools/github-pool/providers/github-provider
+
+gh variable set GKE_DEPLOY_ENABLED --repo %GITHUB_REPO% --body true
 ```
+
+> `GKE_DEPLOY_ENABLED` est l'interrupteur du déploiement GKE. Sans lui, le workflow exécute la CI et
+> le déploiement de test sur un cluster kind éphémère, mais ne touche pas à Google Cloud.
 
 > **Évitez** `"valeur" | gh secret set ...` en PowerShell 5.1 : le pipeline ajoute un retour à la ligne
 > à la fin de la valeur. Utilisez `--body` comme ci-dessus.
@@ -435,6 +442,7 @@ kubectl get events -n hello-gke --sort-by=.lastTimestamp
 | `$PROJECT_ID` vide en CMD, `%PROJECT_ID%` littéral en PowerShell | syntaxe de l'autre terminal | voir le tableau de la partie 4 |
 | `gke-gcloud-auth-plugin was not found` | plugin d'authentification kubectl absent | `gcloud components install gke-gcloud-auth-plugin` |
 | Caractères accentués illisibles dans CMD | page de code de la console | `chcp 65001` avant de lancer les commandes |
+| Job *Build, push et déploiement* toujours *skipped* | variable `GKE_DEPLOY_ENABLED` absente | `gh variable set GKE_DEPLOY_ENABLED --repo ... --body true` |
 | Avertissement « Déploiement ignoré : secrets manquants » dans le run | secrets absents ou rangés au niveau du dépôt | `gh secret list --env production --repo ...`, refaire l'étape 6 |
 
 Pour les erreurs côté Google Cloud ou Kubernetes (permissions, `ImagePullBackOff`...), voir la
@@ -465,6 +473,15 @@ scripts\cleanup-gcp.cmd -ProjectId %PROJECT_ID% -GithubRepo %GITHUB_REPO%
 ```
 
 Le script demande de taper `oui` pour confirmer. Ajoutez `-Force` pour sauter la confirmation.
+
+Avec `-GithubRepo`, le script désactive aussi le déploiement GKE (supprime la variable
+`GKE_DEPLOY_ENABLED`) et efface les 6 secrets. Sans `-GithubRepo`, il ne touche qu'à Google Cloud :
+pensez alors à désactiver le déploiement GKE vous-même, sinon le prochain push échouera à
+l'authentification :
+
+```powershell
+gh variable delete GKE_DEPLOY_ENABLED --repo $GITHUB_REPO
+```
 
 **À la main** (PowerShell ; en CMD remplacez `$X` par `%X%` et `` ` `` par `^`)
 

@@ -150,15 +150,18 @@ Observez le workflow **CD - Déploiement GKE** :
 
 - le job **ci** (le workflow réutilisable `ci.yml`) exécute trois jobs **en parallèle** : tests,
   validation des manifests, build de l'image ;
-- le job **Build, push et déploiement** démarre, mais sa première étape, *Vérifier la
-  configuration*, constate que les secrets de l'environnement `production` n'existent pas encore. Elle
-  affiche un avertissement « Déploiement ignoré » et toutes les étapes suivantes sont sautées.
+- dès que les tests et les manifests sont validés, le job **Déploiement de test (Kubernetes kind)**
+  crée un vrai cluster Kubernetes **à l'intérieur du runner GitHub**, y déploie l'application avec les
+  mêmes manifests que la production, puis vérifie qu'elle répond (`/healthz`, `/readyz`, version
+  attendue). Le résumé du run affiche les pods déployés. Gratuit, sans compte cloud ;
+- le job **Build, push et déploiement** (vers GKE) est **ignoré** (*skipped*) : il ne s'exécute que
+  si la variable de dépôt `GKE_DEPLOY_ENABLED` vaut `true`. On l'activera à la partie 3.
 
-> Pourquoi pas un simple `if:` sur le job ? Parce qu'un `if:` de job ne peut pas lire les secrets :
-> ils ne sont chargés qu'une fois le job démarré dans son environnement.
+> À ce stade, **tout fonctionne déjà sur GitHub** : CI complète et déploiement de test réel sur
+> Kubernetes. Les parties 3 et suivantes ajoutent un vrai cluster sur Google Cloud.
 
-✅ **Point de contrôle 2** : la CI est verte, et le job de déploiement affiche l'avertissement
-« Déploiement ignoré ».
+✅ **Point de contrôle 2** : le run est vert, le déploiement de test kind a réussi, et le job GKE
+est grisé (*skipped*).
 
 ---
 
@@ -274,7 +277,15 @@ gh secret set GAR_REPOSITORY      --env production --repo $GITHUB_REPO --body "h
 gh secret set WIF_SERVICE_ACCOUNT --env production --repo $GITHUB_REPO --body "$SA_EMAIL"
 gh secret set WIF_PROVIDER        --env production --repo $GITHUB_REPO \
   --body "projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/github-pool/providers/github-provider"
+
+# L'interrupteur : sans lui, le job de déploiement GKE reste ignoré.
+gh variable set GKE_DEPLOY_ENABLED --repo $GITHUB_REPO --body true
 ```
+
+> Pourquoi une **variable** pour l'interrupteur, et pas un secret ? Parce que le `if:` d'un job ne
+> peut pas lire les secrets, seulement les variables (`vars`). Si l'interrupteur est activé mais
+> qu'un secret manque, la première étape du job, *Vérifier la configuration*, affiche un
+> avertissement « Déploiement ignoré » et saute la suite.
 
 Dans l'interface : **Settings > Environments > production > Environment secrets > Add environment
 secret**.
@@ -510,6 +521,8 @@ Google.
 
 | Symptôme | Cause probable | Solution |
 |---|---|---|
+| Job *Build, push et déploiement* toujours *skipped* | variable de dépôt `GKE_DEPLOY_ENABLED` absente ou différente de `true` | `gh variable set GKE_DEPLOY_ENABLED --body true` |
+| Job *Déploiement de test (Kubernetes kind)* en échec | l'application ne démarre pas ou ne répond pas dans le cluster de test | lire l'étape *Diagnostic en cas d'échec* du job (pods, logs, événements) |
 | Avertissement « Déploiement ignoré : secrets manquants » | secrets absents, ou rangés au niveau du dépôt au lieu de l'environnement `production` | `gh secret list --env production`, refaire l'étape 6 de la partie 3 |
 | `Permission 'iam.serviceAccounts.getAccessToken' denied` | liaison `workloadIdentityUser` absente ou mauvais nom de dépôt | vérifier `GITHUB_REPO` (sensible à la casse), refaire l'étape 5 |
 | `The given credential is rejected by the attribute condition` | le dépôt ne correspond pas à la condition du provider | `gcloud iam workload-identity-pools providers describe github-provider --location=global --workload-identity-pool=github-pool` |
@@ -551,7 +564,14 @@ gcloud iam service-accounts delete github-deployer@${PROJECT_ID}.iam.gserviceacc
 gcloud iam workload-identity-pools delete github-pool --location=global --quiet
 ```
 
-Puis, côté GitHub, supprimez les secrets (sinon le prochain push échouera à l'authentification) :
+Puis, côté GitHub, **désactivez le déploiement GKE** : sinon le prochain push échouera à
+l'authentification. La CI et le déploiement de test kind continuent de fonctionner.
+
+```bash
+gh variable delete GKE_DEPLOY_ENABLED --repo $GITHUB_REPO
+```
+
+Facultatif, supprimez aussi les secrets :
 
 ```bash
 for v in GCP_PROJECT_ID GCP_REGION GKE_CLUSTER GAR_REPOSITORY WIF_PROVIDER WIF_SERVICE_ACCOUNT; do

@@ -200,6 +200,9 @@ Invoke-Cli -Silent gh @('api', '--method', 'PUT', "repos/$GithubRepo/environment
 foreach ($name in $secrets.Keys) {
     Invoke-Cli gh @('secret', 'set', $name, '--env', 'production', '--repo', $GithubRepo, '--body', $secrets[$name])
 }
+# Interrupteur lu par deploy.yml : active le déploiement sur GKE.
+Invoke-Cli gh @('variable', 'set', 'GKE_DEPLOY_ENABLED', '--repo', $GithubRepo, '--body', 'true')
+Write-Host 'Déploiement GKE activé (variable GKE_DEPLOY_ENABLED=true).'
 
 # ---------------------------------------------------------------------------
 Write-Step 'Terminé'

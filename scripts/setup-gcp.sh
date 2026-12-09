@@ -120,12 +120,17 @@ if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
     # Valeur passée sur l'entrée standard : elle n'apparaît ni dans l'historique ni dans "ps".
     printf '%s' "${KV#*=}" | gh secret set "${KV%%=*}" --env production --repo "$GITHUB_REPO"
   done
+  # Interrupteur lu par deploy.yml : active le déploiement sur GKE.
+  gh variable set GKE_DEPLOY_ENABLED --repo "$GITHUB_REPO" --body true
+  echo "Déploiement GKE activé (variable GKE_DEPLOY_ENABLED=true)."
 else
   echo "CLI gh absente ou non connectée. Ajoutez ces secrets à la main dans"
   echo "GitHub > Settings > Environments > production > Environment secrets :"
   for KV in "${SECRETS[@]}"; do
     echo "  ${KV%%=*} = ${KV#*=}"
   done
+  echo "Puis la variable de dépôt (Settings > Secrets and variables > Actions > Variables) :"
+  echo "  GKE_DEPLOY_ENABLED = true"
 fi
 
 step "Terminé"

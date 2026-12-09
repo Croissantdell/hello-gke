@@ -61,8 +61,8 @@ k8s/                       manifests Kubernetes (Kustomize)
   hpa.yaml                 autoscaling (2 à 5 pods) et PodDisruptionBudget
   kustomization.yaml       namespace, labels, ConfigMap généré, image
 .github/workflows/
-  ci.yml                   PR et branches : tests, validation des manifests, build
-  deploy.yml               main : CI, puis build, push et déploiement sur GKE
+  ci.yml                   PR et branches : tests, manifests, build, déploiement de test (kind)
+  deploy.yml               main : CI, puis build, push et déploiement sur GKE (si activé)
 scripts/
   setup-gcp.sh             crée toute l'infrastructure GCP et configure GitHub (bash)
   cleanup-gcp.sh           supprime tout (bash)
@@ -86,8 +86,10 @@ Secrets de l'environnement **production** (Settings > Environments > production)
 | `WIF_PROVIDER` | `projects/123456789/locations/global/workloadIdentityPools/github-pool/providers/github-provider` |
 | `WIF_SERVICE_ACCOUNT` | `github-deployer@mon-projet.iam.gserviceaccount.com` |
 
-Tant que ces secrets ne sont pas définis, le job de déploiement affiche un avertissement et saute ses
-étapes : la CI fonctionne dès le premier push.
+Le déploiement sur GKE ne s'exécute que si la **variable** de dépôt `GKE_DEPLOY_ENABLED` vaut `true`
+(les scripts `setup-gcp` la définissent). Sans elle, tout fonctionne sur GitHub sans compte cloud :
+tests, validation, build, et **déploiement de test sur un cluster Kubernetes éphémère (kind)** créé
+dans le runner GitHub Actions.
 
 ## ⚠️ Coûts
 
