@@ -8,7 +8,7 @@ Une petite application web (Node.js + Express), testée, conteneurisée et dépl
 git push ─► GitHub Actions ─► tests ─► docker build ─► Artifact Registry ─► kubectl apply ─► GKE ─► IP publique
 ```
 
-## Supports pédagogiques
+## Supports 
 
 | | |
 |---|---|
